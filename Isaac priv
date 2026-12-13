@@ -1,0 +1,2486 @@
+local Players = game:GetService("Players")
+local VirtualUser = game:GetService("VirtualUser")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+-- ==========================================
+-- WHITELIST POR USUARIO ORIGINAL (player.Name)
+-- ==========================================
+-- IMPORTANTE: Pon aquí el Usuario Original (el que empieza con @ en Roblox, sin poner el @).
+-- NO pongas el DisplayName (el subnombre que se cambia cada 7 días).
+local WhitelistUsuarios = {
+	"supercloud_sabe2110",
+	"1GN4CI0_GOOD",
+	"Specter_Cris",
+	"gatito20525",
+	"xXThe_PainIsaacXX",
+	"Soysakura_7",
+    "Ejemplo1",
+    "ejemplo2",
+}
+
+local function verificarWhitelist(plr)
+	if not plr then
+		return false
+	end
+	local usuarioOriginal = string.lower(plr.Name) -- Verifica estrictamente player.Name (NO DisplayName)
+	for _, permitido in ipairs(WhitelistUsuarios) do
+		if string.lower(tostring(permitido)) == usuarioOriginal then
+			return true
+		end
+	end
+	return false
+end
+
+local localPlrCheck = Players.LocalPlayer or Players.PlayerAdded:Wait()
+if not verificarWhitelist(localPlrCheck) then
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = "Acceso Denegado",
+			Text = "No estás en la whitelist de este script.",
+			Duration = 4
+		})
+	end)
+	task.wait(0.5)
+	pcall(function()
+		localPlrCheck:Kick("No tienes permiso para usar este script (No estás en la Whitelist).")
+	end)
+	return
+end
+
+local player = localPlrCheck
+local LocalPlayer = player
+local displayName = player.DisplayName or player.Name
+local leaderstats = player:WaitForChild("leaderstats")
+
+local Services = {
+	Players = Players,
+	Workspace = Workspace,
+	RunService = RunService,
+	ReplicatedStorage = ReplicatedStorage,
+}
+
+local PlayerData = {
+	Camera = Workspace.CurrentCamera,
+	Humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid"),
+}
+
+player.CharacterAdded:Connect(function(char)
+	PlayerData.Camera = Workspace.CurrentCamera
+	local hum = char:WaitForChild("Humanoid", 5)
+	if hum then
+		PlayerData.Humanoid = hum
+	end
+end)
+
+-- Anti-AFK
+local function preventAFK()
+	VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+	task.wait(1)
+	VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+	print("Anti-AFK: Prevented kick")
+end
+
+player.Idled:Connect(preventAFK)
+print("Anti-AFK ativado!")
+
+-- Funciones auxiliares de UI y formato
+local function formatNumber(num)
+	if type(num) ~= "number" then
+		return tostring(num)
+	end
+	local absNum = math.abs(num)
+	local suffixes = {
+		{1e24, "Sp"},
+		{1e21, "Sx"},
+		{1e18, "Qi"},
+		{1e15, "Qa"},
+		{1e12, "T"},
+		{1e9, "B"},
+		{1e6, "M"},
+		{1e3, "K"},
+	}
+	for _, data in ipairs(suffixes) do
+		if absNum >= data[1] then
+			return string.format("%.2f%s", num / data[1], data[2])
+		end
+	end
+	return tostring(math.floor(num))
+end
+
+local function makeSafeLabel(tab, text)
+	local ok, lbl = pcall(function()
+		return tab:AddLabel(text)
+	end)
+	if ok and lbl then
+		return lbl
+	end
+	return { Text = text }
+end
+
+local function addTabSwitch(tab, title, callback, _getter, defaultState)
+	local sw = tab:AddSwitch(title, function(state)
+		if callback then
+			callback(state)
+		end
+	end)
+	if defaultState ~= nil and sw and sw.Set then
+		pcall(function()
+			sw:Set(defaultState)
+		end)
+	end
+	return sw
+end
+
+local function makeSafeDropdown(tab, title, callback)
+	local ok, dd = pcall(function()
+		if tab.AddDropdown then
+			return tab:AddDropdown(title, callback)
+		elseif tab.AddSelector then
+			return tab:AddSelector(title, callback)
+		end
+	end)
+	if ok and dd then
+		if not dd.Remove then
+			dd.Remove = function() end
+		end
+		if not dd.Clear then
+			dd.Clear = function() end
+		end
+		return dd
+	end
+	return {
+		Add = function() end,
+		Remove = function() end,
+		Clear = function() end,
+	}
+end
+
+-- Librería UI
+local library = loadstring(game:HttpGet("https://raw.githubusercontent.com/SadOz8/U/main/I", true))()
+
+local window = library:AddWindow("🔥By CXLVACHE🔥 | - Bienvenido " .. displayName, {
+	main_color = Color3.fromRGB(0, 255, 0), -- Verde fuerte
+	min_size = Vector2.new(650, 870),
+	can_resize = false,
+})
+
+-- Configuración de referencias
+local lp = {
+	player = player
+}
+
+local services = {
+	muscleEvent = player:WaitForChild("muscleEvent"),
+	virtualinputmanager = VirtualInputManager
+}
+
+local rEvents = ReplicatedStorage:WaitForChild("rEvents")
+
+-- ==========================================
+-- PESTAÑA: HOME
+-- ==========================================
+local tabs = {}
+tabs.other = window:AddTab("Home")
+
+tabs.other.showPetsEvent = rEvents:WaitForChild("showPetsEvent")
+tabs.other.savePlayerSizeEvent = rEvents:WaitForChild("savePlayerSizeEvent")
+tabs.other.popupSwitchInitializing = true
+
+local function eatEgg()
+	tabs.other.character = lp.player.Character
+	tabs.other.backpack = lp.player:FindFirstChild("Backpack")
+	tabs.other.tool = (tabs.other.character and tabs.other.character:FindFirstChild("Protein Egg")) 
+		or (tabs.other.backpack and tabs.other.backpack:FindFirstChild("Protein Egg"))
+	if tabs.other.tool then
+		services.muscleEvent:FireServer("proteinEgg", tabs.other.tool)
+	end
+end
+
+task.spawn(function()
+	while true do
+		if tabs.other.autoEgg then
+			eatEgg()
+			task.wait(0.5)
+		else
+			task.wait(1)
+		end
+	end
+end)
+
+tabs.other:AddSwitch("Eat Eggs", function(state)
+	tabs.other.autoEgg = state
+	if state then
+		eatEgg()
+	end
+end)
+
+local function eatShake()
+	tabs.other.character = lp.player.Character
+	tabs.other.backpack = lp.player:FindFirstChild("Backpack")
+	tabs.other.tool = (tabs.other.character and tabs.other.character:FindFirstChild("Tropical Shake")) 
+		or (tabs.other.backpack and tabs.other.backpack:FindFirstChild("Tropical Shake"))
+	if tabs.other.tool then
+		services.muscleEvent:FireServer("tropicalShake", tabs.other.tool)
+	end
+end
+
+task.spawn(function()
+	while true do
+		if tabs.other.autoShake then
+			eatShake()
+			task.wait(150)
+		else
+			task.wait(1)
+		end
+	end
+end)
+
+tabs.other:AddSwitch("Auto Shake (just to eat them)", function(state)
+	tabs.other.autoShake = state
+	if state then
+		eatShake()
+	end
+end)
+
+tabs.other.spinFortuneWheel = function()
+	tabs.other.spinResult = table.pack(pcall(function()
+		return rEvents.openFortuneWheelRemote:InvokeServer(
+			"openFortuneWheel",
+			"Fortune Wheel"
+		)
+	end))
+end
+
+tabs.other:AddSwitch("Spin Fortune Wheel", function(bool)
+	_G.AutoSpinWheel = bool
+	
+	if bool then
+		task.spawn(function()
+			tabs.other.rspin = rEvents.openFortuneWheelRemote
+			tabs.other.chances = ReplicatedStorage.shared.catalogs.fortuneWheelChances["Fortune Wheel"]
+			
+			while _G.AutoSpinWheel do
+				tabs.other.rspin:InvokeServer("openFortuneWheel", tabs.other.chances)
+				task.wait(1)
+			end
+		end)
+	end
+end)
+
+tabs.other.boostItemList = {
+	"Tropical Shake",
+	"Energy Shake",
+	"Protein Bar",
+	"TOUGH Bar",
+	"Protein Shake",
+	"ULTRA Shake",
+	"Energy Bar",
+}
+
+tabs.other.boostActions = {
+	["Tropical Shake"] = "tropicalShake",
+	["Energy Shake"] = "energyShake",
+	["Protein Bar"] = "proteinBar",
+	["TOUGH Bar"] = "toughBar",
+	["Protein Shake"] = "proteinShake",
+	["ULTRA Shake"] = "ultraShake",
+	["Energy Bar"] = "energyBar",
+}
+
+tabs.other.eatAllBoostsRunning = false
+
+task.spawn(function()
+	while true do
+		if tabs.other.eatAllBoostsRunning then
+			tabs.other.boostItemIndex = 1
+			while tabs.other.boostItemIndex <= #tabs.other.boostItemList do
+				tabs.other.boostItemName = tabs.other.boostItemList[tabs.other.boostItemIndex]
+				tabs.other.character = lp.player.Character
+				tabs.other.backpack = lp.player:FindFirstChild("Backpack")
+				tabs.other.boostTool = (tabs.other.character and tabs.other.character:FindFirstChild(tabs.other.boostItemName))
+					or (tabs.other.backpack and tabs.other.backpack:FindFirstChild(tabs.other.boostItemName))
+
+				if tabs.other.boostTool then
+					tabs.other.boostUseIndex = 1
+					while tabs.other.boostUseIndex <= 10 do
+						services.muscleEvent:FireServer(tabs.other.boostActions[tabs.other.boostItemName], tabs.other.boostTool)
+						tabs.other.boostUseIndex = tabs.other.boostUseIndex + 1
+					end
+				end
+
+				tabs.other.boostItemIndex = tabs.other.boostItemIndex + 1
+			end
+
+			task.wait(0.1)
+		else
+			task.wait(1)
+		end
+	end
+end)
+
+tabs.other:AddSwitch("Eat All Boosts (Expect Lag)", function(state)
+	tabs.other.eatAllBoostsRunning = state
+end):Set(false)
+
+tabs.other:AddSwitch("Hide Pets", function(state)
+	tabs.other.hidePets = state
+	tabs.other.showPetsEvent:FireServer(state and "hidePets" or "showPets")
+end):Set(true)
+
+tabs.other.HidePopupsSwitch = tabs.other:AddSwitch("Hide Popups", function(state)
+	tabs.other.hidePopups = state
+	if not tabs.other.popupSwitchInitializing then
+		tabs.other.savePlayerSizeEvent:FireServer("showPopupsOption")
+	end
+end)
+tabs.other.HidePopupsSwitch:Set(true)
+tabs.other.popupSwitchInitializing = false
+
+tabs.other.tpE = function(position)
+	tabs.other.character = lp.player.Character or lp.player.CharacterAdded:Wait()
+	tabs.other.hrp = tabs.other.character:WaitForChild("HumanoidRootPart")
+	tabs.other.hrp.CFrame = CFrame.new(position)
+	tabs.other.hrp.AssemblyLinearVelocity = Vector3.zero
+	tabs.other.hrp.AssemblyAngularVelocity = Vector3.zero
+	task.wait(0.4)
+	services.virtualinputmanager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+	task.wait(0.1)
+	services.virtualinputmanager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+end
+
+-- Anti Lag y Full Optimization en Home
+local fullOptLoopActive = false
+
+tabs.other:AddButton("Anti Lag", function()
+	for _, v in pairs(game:GetDescendants()) do
+		if v:IsA("ParticleEmitter") or v:IsA("Smoke") or v:IsA("Fire") or v:IsA("Sparkles") then
+			v.Enabled = false
+		end
+	end
+
+	local lighting = game:GetService("Lighting")
+	lighting.GlobalShadows = false
+	lighting.FogEnd = 9e9
+	lighting.Brightness = 0
+
+	pcall(function()
+		settings().Rendering.QualityLevel = 1
+	end)
+
+	for _, v in pairs(game:GetDescendants()) do
+		if v:IsA("Decal") or v:IsA("Texture") then
+			v.Transparency = 1
+		elseif v:IsA("BasePart") and not v:IsA("MeshPart") then
+			v.Material = Enum.Material.SmoothPlastic
+			if not (v.Parent and (v.Parent:FindFirstChild("Humanoid") or (v.Parent.Parent and v.Parent.Parent:FindFirstChild("Humanoid")))) then
+				v.Reflectance = 0
+			end
+		end
+	end
+
+	for _, v in pairs(lighting:GetChildren()) do
+		if v:IsA("BlurEffect") or v:IsA("SunRaysEffect") or v:IsA("ColorCorrectionEffect") or v:IsA("BloomEffect") or v:IsA("DepthOfFieldEffect") then
+			v.Enabled = false
+		end
+	end
+
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = "anti lag activado",
+			Text = "Full optimization applied!",
+			Duration = 5
+		})
+	end)
+end)
+
+tabs.other:AddButton("Full Optimization", function()
+	local targetPlayer = Players.LocalPlayer
+	local playerGui = targetPlayer:WaitForChild("PlayerGui")
+	local lighting = game:GetService("Lighting")
+
+	for _, gui in pairs(playerGui:GetChildren()) do
+		if gui:IsA("ScreenGui") then
+			gui:Destroy()
+		end
+	end
+
+	local function applyDarkSkySettings(skyInstance)
+		lighting.Brightness = 0
+		lighting.ClockTime = 0
+		lighting.TimeOfDay = "00:00:00"
+		lighting.OutdoorAmbient = Color3.new(0, 0, 0)
+		lighting.Ambient = Color3.new(0, 0, 0)
+		lighting.FogColor = Color3.new(0, 0, 0)
+		lighting.FogEnd = 100
+		if skyInstance and not lighting:FindFirstChild("DarkSky") then
+			skyInstance:Clone().Parent = lighting
+		end
+	end
+
+	local function darkenSky()
+		for _, v in pairs(lighting:GetChildren()) do
+			if v:IsA("Sky") then
+				v:Destroy()
+			end
+		end
+
+		local darkSky = Instance.new("Sky")
+		darkSky.Name = "DarkSky"
+		darkSky.SkyboxBk = "rbxassetid://0"
+		darkSky.SkyboxDn = "rbxassetid://0"
+		darkSky.SkyboxFt = "rbxassetid://0"
+		darkSky.SkyboxLf = "rbxassetid://0"
+		darkSky.SkyboxRt = "rbxassetid://0"
+		darkSky.SkyboxUp = "rbxassetid://0"
+		darkSky.Parent = lighting
+
+		applyDarkSkySettings(darkSky)
+
+		if not fullOptLoopActive then
+			fullOptLoopActive = true
+			task.spawn(function()
+				while true do
+					task.wait(5)
+					applyDarkSkySettings(darkSky)
+				end
+			end)
+		end
+	end
+
+	local function removeParticleEffects()
+		for _, obj in pairs(workspace:GetDescendants()) do
+			if obj:IsA("ParticleEmitter") then
+				obj:Destroy()
+			end
+		end
+	end
+
+	local function removeLightSources()
+		for _, obj in pairs(workspace:GetDescendants()) do
+			if obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+				obj:Destroy()
+			end
+		end
+	end
+
+	removeParticleEffects()
+	removeLightSources()
+	darkenSky()
+end)
+
+-- ==========================================
+-- PESTAÑA: FARM
+-- ==========================================
+local farmTab = window:AddTab("Farm")
+tabs.strength = farmTab
+tabs.strength2 = farmTab
+
+tabs.strength:AddLabel("Reaching Average Speed takes some time!")
+tabs.strength:AddLabel("\nFarming also wont stop if you stop it since its too fast for the Server.")
+
+-- Strength Tab (For bad devices)
+tabs.strength2.leaderstats = lp.player:WaitForChild("leaderstats")
+tabs.strength2.strength = tabs.strength2.leaderstats:WaitForChild("Strength")
+tabs.strength2.durability = lp.player:WaitForChild("Durability")
+tabs.strength2.running = false
+tabs.strength2.workerActive = false
+tabs.strength2.startedAt = 0
+tabs.strength2.totalElapsed = 0
+tabs.strength2.timerStarted = false
+tabs.strength2.gainedBaselineSet = false
+tabs.strength2.startStrength = tabs.strength2.strength.Value
+tabs.strength2.startDurability = tabs.strength2.durability.Value
+tabs.strength2.calculationInterval = 10
+tabs.strength2.lastCalculationAt = tick()
+tabs.strength2.lastCalculatedStrength = tabs.strength2.strength.Value
+tabs.strength2.lastCalculatedDurability = tabs.strength2.durability.Value
+tabs.strength2.repSpeed = 350
+tabs.strength2.pingControl = true
+tabs.strength2.currentPing = 0
+tabs.strength2.Status = tabs.strength2:AddLabel("Status: Inactive")
+tabs.strength2.Runtime = tabs.strength2:AddLabel("Runtime: 0d 0h 0m 0s")
+tabs.strength2.StrengthStats = tabs.strength2:AddLabel("Strength: " .. formatNumber(tabs.strength2.strength.Value) .. " | Gained: 0")
+tabs.strength2.DurabilityStats = tabs.strength2:AddLabel("Durability: " .. formatNumber(tabs.strength2.durability.Value) .. " | Gained: 0")
+tabs.strength2.StrengthPace = tabs.strength2:AddLabel("Strength Pace: -- / Hour | -- / Day")
+tabs.strength2.DurabilityPace = tabs.strength2:AddLabel("Durability Pace: -- / Hour | -- / Day")
+tabs.strength2.StrengthAverage = tabs.strength2:AddLabel("Strength Average: -- / Hour | -- / Day")
+tabs.strength2.DurabilityAverage = tabs.strength2:AddLabel("Durability Average: -- / Hour | -- / Day")
+tabs.strength2.Status.TextColor3 = Color3.fromRGB(255, 80, 80)
+
+tabs.strength2.updateRuntime = function()
+	tabs.strength2.elapsed = tabs.strength2.totalElapsed
+	if tabs.strength2.running and tabs.strength2.timerStarted then
+		tabs.strength2.elapsed = tabs.strength2.elapsed + tick() - tabs.strength2.startedAt
+	end
+
+	tabs.strength2.Runtime.Text = string.format(
+		"Runtime: %dd %dh %dm %ds",
+		math.floor(tabs.strength2.elapsed / 86400),
+		math.floor((tabs.strength2.elapsed % 86400) / 3600),
+		math.floor((tabs.strength2.elapsed % 3600) / 60),
+		math.floor(tabs.strength2.elapsed % 60)
+	)
+end
+
+tabs.strength2.updateStats = function()
+	tabs.strength2.StrengthStats.Text = "Strength: " .. formatNumber(tabs.strength2.strength.Value)
+		.. " | Gained: " .. formatNumber(tabs.strength2.strength.Value - tabs.strength2.startStrength)
+	tabs.strength2.DurabilityStats.Text = "Durability: " .. formatNumber(tabs.strength2.durability.Value)
+		.. " | Gained: " .. formatNumber(tabs.strength2.durability.Value - tabs.strength2.startDurability)
+end
+
+tabs.strength2.updatePace = function()
+	if not tabs.strength2.running or tabs.strength2.timerStarted then
+		return
+	end
+	if tabs.strength2.strength.Value == tabs.strength2.startStrength
+		and tabs.strength2.durability.Value == tabs.strength2.startDurability then
+		return
+	end
+
+	tabs.strength2.timerStarted = true
+	tabs.strength2.startedAt = tick()
+	tabs.strength2.lastCalculationAt = tick()
+	tabs.strength2.lastCalculatedStrength = tabs.strength2.strength.Value
+	tabs.strength2.lastCalculatedDurability = tabs.strength2.durability.Value
+end
+
+tabs.strength2.calculatePace = function()
+	if not tabs.strength2.running or not tabs.strength2.timerStarted then
+		return
+	end
+
+	tabs.strength2.calculationElapsed = tick() - tabs.strength2.lastCalculationAt
+	if tabs.strength2.calculationElapsed < tabs.strength2.calculationInterval then
+		return
+	end
+
+	tabs.strength2.strengthDelta = tabs.strength2.strength.Value - tabs.strength2.lastCalculatedStrength
+	tabs.strength2.durabilityDelta = tabs.strength2.durability.Value - tabs.strength2.lastCalculatedDurability
+	tabs.strength2.strengthHourlyPace = tabs.strength2.strengthDelta / tabs.strength2.calculationElapsed * 3600
+	tabs.strength2.durabilityHourlyPace = tabs.strength2.durabilityDelta / tabs.strength2.calculationElapsed * 3600
+
+	if tabs.strength2.strengthDelta > 0 then
+		tabs.strength2.StrengthPace.Text = "Strength Pace: " .. formatNumber(tabs.strength2.strengthHourlyPace)
+			.. " / Hour | " .. formatNumber(tabs.strength2.strengthHourlyPace * 24) .. " / Day"
+	end
+	if tabs.strength2.durabilityDelta > 0 then
+		tabs.strength2.DurabilityPace.Text = "Durability Pace: " .. formatNumber(tabs.strength2.durabilityHourlyPace)
+			.. " / Hour | " .. formatNumber(tabs.strength2.durabilityHourlyPace * 24) .. " / Day"
+	end
+
+	tabs.strength2.averageElapsed = tabs.strength2.totalElapsed + tick() - tabs.strength2.startedAt
+	if tabs.strength2.averageElapsed > 0 then
+		tabs.strength2.averageStrengthHourly = (tabs.strength2.strength.Value - tabs.strength2.startStrength)
+			/ tabs.strength2.averageElapsed * 3600
+		tabs.strength2.averageDurabilityHourly = (tabs.strength2.durability.Value - tabs.strength2.startDurability)
+			/ tabs.strength2.averageElapsed * 3600
+		tabs.strength2.StrengthAverage.Text = "Strength Average: " .. formatNumber(tabs.strength2.averageStrengthHourly)
+			.. " / Hour | " .. formatNumber(tabs.strength2.averageStrengthHourly * 24) .. " / Day"
+		tabs.strength2.DurabilityAverage.Text = "Durability Average: " .. formatNumber(tabs.strength2.averageDurabilityHourly)
+			.. " / Hour | " .. formatNumber(tabs.strength2.averageDurabilityHourly * 24) .. " / Day"
+	end
+
+	tabs.strength2.lastCalculationAt = tick()
+	tabs.strength2.lastCalculatedStrength = tabs.strength2.strength.Value
+	tabs.strength2.lastCalculatedDurability = tabs.strength2.durability.Value
+end
+
+tabs.strength2.networkStats = game:GetService("Stats").Network.ServerStatsItem["Data Ping"]
+
+tabs.strength2.getCurrentPing = function()
+	return tabs.strength2.networkStats:GetValue()
+end
+
+tabs.strength2.getAdaptiveSpeed = function(ping)
+	if ping < 80 then
+		return 500
+	elseif ping < 150 then
+		return 300
+	elseif ping < 250 then
+		return 100
+	end
+	return 50
+end
+
+tabs.strength2.workerLoop = function()
+	tabs.strength2.lastPingUpdate = time()
+	tabs.strength2.currentPing = tabs.strength2.getCurrentPing()
+
+	while tabs.strength2.running do
+		if time() - tabs.strength2.lastPingUpdate > 0.5 then
+			tabs.strength2.currentPing = tabs.strength2.getCurrentPing()
+			tabs.strength2.lastPingUpdate = time()
+		end
+
+		tabs.strength2.repsToFire = tabs.strength2.pingControl
+			and tabs.strength2.getAdaptiveSpeed(tabs.strength2.currentPing)
+			or tabs.strength2.repSpeed
+		tabs.strength2.repsToFire = math.min(tabs.strength2.repsToFire, tabs.strength2.repSpeed)
+		tabs.strength2.delayBetweenBatches = math.clamp(tabs.strength2.currentPing / 2500, 0.001, 0.1)
+
+		tabs.strength2.Status.Text = "Status: Farming | " .. formatNumber(tabs.strength2.repsToFire)
+			.. " reps/batch | " .. formatNumber(tabs.strength2.currentPing) .. " ms"
+		tabs.strength2.Status.TextColor3 = Color3.fromRGB(80, 255, 120)
+
+		for repCount = 1, tabs.strength2.repsToFire do
+			if not tabs.strength2.running then
+				break
+			end
+			services.muscleEvent:FireServer("rep")
+			if repCount % 500 == 0 then
+				task.wait()
+			end
+		end
+		task.wait(tabs.strength2.delayBetweenBatches)
+	end
+
+	tabs.strength2.workerActive = false
+	if tabs.strength2.running then
+		tabs.strength2.startWorker()
+	end
+end
+
+tabs.strength2.startWorker = function()
+	if tabs.strength2.workerActive then
+		return
+	end
+	tabs.strength2.workerActive = true
+	task.spawn(tabs.strength2.workerLoop)
+end
+
+tabs.strength2.strength:GetPropertyChangedSignal("Value"):Connect(function()
+	tabs.strength2.updateStats()
+	tabs.strength2.updatePace()
+end)
+
+tabs.strength2.durability:GetPropertyChangedSignal("Value"):Connect(function()
+	tabs.strength2.updateStats()
+	tabs.strength2.updatePace()
+end)
+
+tabs.strength2:AddTextBox("Rep Speed:", function(inputText)
+	tabs.strength2.speedValue = tonumber(inputText)
+	if tabs.strength2.speedValue then
+		tabs.strength2.repSpeed = math.clamp(math.floor(tabs.strength2.speedValue), 1, 1000)
+	end
+end)
+
+tabs.strength2:AddSwitch("Controlled Speed", function(state)
+	tabs.strength2.pingControl = state
+end):Set(true)
+
+tabs.strength2.FastRepToggle = tabs.strength2:AddSwitch("Fast Rep", function(state)
+	tabs.strength2.running = state
+	if state then
+		if not tabs.strength2.gainedBaselineSet then
+			tabs.strength2.startStrength = tabs.strength2.strength.Value
+			tabs.strength2.startDurability = tabs.strength2.durability.Value
+			tabs.strength2.gainedBaselineSet = true
+		end
+		tabs.strength2.timerStarted = false
+		tabs.strength2.startedAt = 0
+		tabs.strength2.lastCalculationAt = tick()
+		tabs.strength2.lastCalculatedStrength = tabs.strength2.strength.Value
+		tabs.strength2.lastCalculatedDurability = tabs.strength2.durability.Value
+		tabs.strength2.Status.Text = "Status: Starting..."
+		tabs.strength2.Status.TextColor3 = Color3.fromRGB(80, 255, 120)
+		tabs.strength2.startWorker()
+	else
+		if tabs.strength2.timerStarted and tabs.strength2.startedAt > 0 then
+			tabs.strength2.totalElapsed = tabs.strength2.totalElapsed + tick() - tabs.strength2.startedAt
+			tabs.strength2.startedAt = 0
+			tabs.strength2.timerStarted = false
+		end
+		tabs.strength2.Status.Text = tabs.strength2.gainedBaselineSet and "Status: Paused" or "Status: Inactive"
+		tabs.strength2.Status.TextColor3 = tabs.strength2.gainedBaselineSet
+			and Color3.fromRGB(255, 180, 70)
+			or Color3.fromRGB(255, 80, 80)
+		tabs.strength2.updateRuntime()
+	end
+end)
+
+tabs.strength2.FastRepToggle:Set(false)
+
+task.spawn(function()
+	while true do
+		tabs.strength2.updateRuntime()
+		tabs.strength2.calculatePace()
+		task.wait(1)
+	end
+end)
+
+tabs.strength2:AddLabel("For me, 20-40 works the best. Try around!")
+
+-- Módulo Ultra Rebirth (dentro de la misma pestaña Farm)
+local AutoFarm = farmTab
+
+getgenv().AutoFarming = false
+_G.AutoFarmTools = false
+
+local rebirthsStat = leaderstats:WaitForChild("Rebirths")
+local strengthStatMain = leaderstats:WaitForChild("Strength")
+local initialRebirths = rebirthsStat.Value
+
+local RebirthsInfoLabel = makeSafeLabel(AutoFarm, "Rebirths: " .. tostring(initialRebirths) .. " | Ganados: 0")
+
+local function updateRebirths()
+	local current = rebirthsStat.Value
+	local gained = current - initialRebirths
+	if RebirthsInfoLabel and RebirthsInfoLabel.Text ~= nil then
+		pcall(function()
+			RebirthsInfoLabel.Text = "Rebirths: " .. tostring(current) .. " | Ganados: " .. tostring(gained)
+		end)
+	end
+end
+
+tabs.rebirths = {
+	running = false,
+	workerActive = false,
+	paceBaselineReady = false,
+	timerStarted = false,
+	startedAt = 0,
+	lastRebirthAt = 0,
+	lastRebirthValue = 0,
+	averageStartedAt = 0,
+	averageStartRebirths = 0,
+	hourlyPace = 0,
+	dailyPace = 0,
+	weeklyPace = 0,
+	rebirths = rebirthsStat,
+	strength = strengthStatMain,
+	Pace = { Text = "Pace: 0 / Hour | 0 / Day | 0 / Week" },
+	AveragePace = { Text = "Average: 0 / Hour | 0 / Day | 0 / Week" },
+}
+
+local paceLabelObj = makeSafeLabel(AutoFarm, tabs.rebirths.Pace.Text)
+local avgLabelObj = makeSafeLabel(AutoFarm, tabs.rebirths.AveragePace.Text)
+
+local function syncPaceLabels()
+	if paceLabelObj and paceLabelObj.Text ~= nil then
+		pcall(function()
+			paceLabelObj.Text = tabs.rebirths.Pace.Text
+		end)
+	end
+	if avgLabelObj and avgLabelObj.Text ~= nil then
+		pcall(function()
+			avgLabelObj.Text = tabs.rebirths.AveragePace.Text
+		end)
+	end
+end
+
+tabs.rebirths.updatePace = function()
+	if not tabs.rebirths.running then return end
+	if not tabs.rebirths.paceBaselineReady then
+		tabs.rebirths.paceBaselineReady = true
+		tabs.rebirths.timerStarted = true
+		tabs.rebirths.startedAt = tick()
+		tabs.rebirths.lastRebirthAt = tick()
+		tabs.rebirths.lastRebirthValue = tabs.rebirths.rebirths.Value
+		tabs.rebirths.averageStartedAt = tick()
+		tabs.rebirths.averageStartRebirths = tabs.rebirths.rebirths.Value
+		syncPaceLabels()
+		return
+	end
+	if tabs.rebirths.rebirths.Value <= tabs.rebirths.lastRebirthValue then return end
+
+	local gain = tabs.rebirths.rebirths.Value - tabs.rebirths.lastRebirthValue
+	local elapsedSinceLast = math.max(tick() - tabs.rebirths.lastRebirthAt, 0.001)
+	local secondsPerRebirth = elapsedSinceLast / gain
+	tabs.rebirths.hourlyPace = 3600 / secondsPerRebirth
+	tabs.rebirths.dailyPace = 86400 / secondsPerRebirth
+	tabs.rebirths.weeklyPace = 604800 / secondsPerRebirth
+
+	tabs.rebirths.Pace.Text = string.format(
+		"Pace: %s / Hour | %s / Day | %s / Week",
+		formatNumber(tabs.rebirths.hourlyPace),
+		formatNumber(tabs.rebirths.dailyPace),
+		formatNumber(tabs.rebirths.weeklyPace)
+	)
+
+	local avgElapsed = math.max(tick() - tabs.rebirths.averageStartedAt, 0.001)
+	local avgHourly = (tabs.rebirths.rebirths.Value - tabs.rebirths.averageStartRebirths) / avgElapsed * 3600
+	tabs.rebirths.AveragePace.Text = string.format(
+		"Average: %s / Hour | %s / Day | %s / Week",
+		formatNumber(avgHourly),
+		formatNumber(avgHourly * 24),
+		formatNumber(avgHourly * 168)
+	)
+
+	tabs.rebirths.lastRebirthAt = tick()
+	tabs.rebirths.lastRebirthValue = tabs.rebirths.rebirths.Value
+	syncPaceLabels()
+end
+
+local function setRebirthPaceState(enabled)
+	tabs.rebirths.running = enabled
+	tabs.rebirths.paceBaselineReady = false
+	tabs.rebirths.timerStarted = false
+	if enabled then
+		tabs.rebirths.updatePace()
+	end
+end
+
+rebirthsStat.Changed:Connect(function()
+	updateRebirths()
+	if tabs.rebirths.running then
+		tabs.rebirths.updatePace()
+	end
+end)
+updateRebirths()
+
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if tabs.rebirths.running then
+			tabs.rebirths.updatePace()
+		end
+	end
+end)
+
+local FarmPets = {
+	{ names = { "Swift Samurai", "Samurai veloz" }, count = 12 },
+	{ names = { "Powercore Hound", "Perro de núcleo de energía" }, count = 12 },
+	{ names = { "Omega Overlord", "Señor Supremo Omega" }, count = 12 },
+	{ names = { "Mythic boss pet", "Mascota de jefe mítica" }, count = 12 },
+	{ names = { "Legendary boss pet", "Mascota de jefe legendario" }, count = 12 },
+	{ names = { "Rare boss pet", "Mascota de jefe rara" }, count = 12 },
+	{ names = { "Galactic Overlord", "Señor Supremo Galáctico" }, count = 12 },
+	{ names = { "UFO Bot", "Bot OVNI" }, count = 12 },
+}
+
+local RebirthPets = {
+	{ names = { "Tribal Overlord", "Señor tribal" }, count = 12 },
+	{ names = { "Titanium Hydra", "Hidra de titanio" }, count = 12 },
+	{ names = { "Eclipse Devourer", "Devorador del eclipse" }, count = 12 },
+}
+
+local function matches(petName, names)
+	petName = petName:lower()
+	for _, n in ipairs(names) do
+		if petName == n:lower() then
+			return true
+		end
+	end
+	return false
+end
+
+local function unequipAllPets()
+	local petsFolder = LocalPlayer:FindFirstChild("petsFolder")
+	if not petsFolder then
+		return
+	end
+	for _, folder in pairs(petsFolder:GetChildren()) do
+		if folder:IsA("Folder") then
+			for _, pet in pairs(folder:GetChildren()) do
+				pcall(function()
+					ReplicatedStorage.rEvents.equipPetEvent:FireServer("unequipPet", pet)
+				end)
+			end
+		end
+	end
+	task.wait(0.1)
+end
+
+local function equipPetList(list, shouldContinue)
+	local petsFolder = LocalPlayer:FindFirstChild("petsFolder")
+	if not petsFolder then
+		return
+	end
+	for _, entry in ipairs(list) do
+		if shouldContinue and not shouldContinue() then return end
+		local equipped = 0
+		for _, folder in pairs(petsFolder:GetChildren()) do
+			if folder:IsA("Folder") then
+				for _, pet in pairs(folder:GetChildren()) do
+					if shouldContinue and not shouldContinue() then return end
+					if equipped < entry.count and matches(pet.Name, entry.names) then
+						pcall(function()
+							ReplicatedStorage.rEvents.equipPetEvent:FireServer("equipPet", pet)
+						end)
+						equipped = equipped + 1
+						task.wait(0.05)
+					end
+				end
+			end
+		end
+	end
+end
+
+local function getGoldenRebirthCount()
+	local ultimates = LocalPlayer:FindFirstChild("ultimatesFolder")
+	if ultimates and ultimates:FindFirstChild("Golden Rebirth") then
+		return ultimates["Golden Rebirth"].Value
+	end
+	return 0
+end
+
+local function getStrengthRequiredForRebirth()
+	local rebirths = rebirthsStat.Value
+	local baseStrength = 10000 + (5000 * rebirths)
+	local golden = getGoldenRebirthCount()
+	if golden >= 1 and golden <= 5 then
+		baseStrength = baseStrength * (1 - golden * 0.1)
+	end
+	return math.floor(baseStrength)
+end
+
+local function notifyRebirthStatus(title, text)
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = title,
+			Text = text,
+			Duration = 3,
+		})
+	end)
+end
+
+local function setUltraRebirthState(state)
+	getgenv().AutoFarming = state
+	setRebirthPaceState(state)
+
+	if state then
+		notifyRebirthStatus("Ultra Rebirth Activado", "Ciclo automático y calculadora de ritmo iniciados.")
+
+		task.spawn(function()
+			tabs.rebirths.workerActive = true
+			while getgenv().AutoFarming do
+				local requiredStrength = getStrengthRequiredForRebirth()
+				local strengthStat = leaderstats:FindFirstChild("Strength")
+
+				unequipAllPets()
+				equipPetList(FarmPets, function() return getgenv().AutoFarming end)
+
+				while strengthStat and strengthStat.Value < requiredStrength and getgenv().AutoFarming do
+					for _ = 1, 5 do
+						pcall(function()
+							LocalPlayer.muscleEvent:FireServer("rep")
+						end)
+					end
+					task.wait(0.03)
+				end
+
+				if not getgenv().AutoFarming then
+					break
+				end
+
+				unequipAllPets()
+				equipPetList(RebirthPets, function() return getgenv().AutoFarming end)
+
+				local oldRebirths = rebirthsStat.Value
+				repeat
+					pcall(function()
+						ReplicatedStorage.rEvents.rebirthRemote:InvokeServer("rebirthRequest")
+					end)
+					task.wait(0.1)
+				until rebirthsStat.Value > oldRebirths or not getgenv().AutoFarming
+
+				if rebirthsStat.Value > oldRebirths and tabs.rebirths.running then
+					tabs.rebirths.updatePace()
+				end
+			end
+			tabs.rebirths.workerActive = false
+		end)
+	else
+		tabs.rebirths.workerActive = false
+		notifyRebirthStatus("Ultra Rebirth Detenido", "El ciclo automático y la calculadora se han apagado.")
+	end
+end
+
+addTabSwitch(AutoFarm, "Ultra Rebirth", function(state)
+	setUltraRebirthState(state)
+end, function()
+	return getgenv().AutoFarming
+end, false)
+
+-- ==========================================
+-- PESTAÑA: AUTOKILL
+-- ==========================================
+local autokillTab = window:AddTab("Autokill")
+tabs.Killing = autokillTab
+local Tabs = tabs
+
+-- 3 Islas para rotación continua en Kill List
+local killListIslands = {
+	CFrame.new(-2600.00244, 3.67686558, -403.884369, 0.0873617008, 1.0482899e-09, 0.99617666, 3.07204253e-08, 1, -3.7464023e-09, -0.99617666, 3.09302628e-08, 0.0873617008), -- Frozen Island
+	CFrame.new(-6768, 7, -1287), -- Hell Island
+	CFrame.new(-8646, 17, -5738), -- Muscle King Island
+}
+
+local function teleportRootCFrame(cf)
+	local char = Services.Players.LocalPlayer.Character or Services.Players.LocalPlayer.CharacterAdded:Wait()
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if hrp and cf then
+		hrp.CFrame = cf
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+	end
+end
+
+local function doAutoPunch(target)
+	local char = Services.Players.LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local backpack = Services.Players.LocalPlayer:FindFirstChild("Backpack")
+	if char and hum then
+		local punchTool = char:FindFirstChild("Punch") or (backpack and backpack:FindFirstChild("Punch"))
+		if punchTool and punchTool.Parent ~= char then
+			pcall(function()
+				hum:EquipTool(punchTool)
+			end)
+		end
+	end
+
+	pcall(function()
+		Services.Players.LocalPlayer.muscleEvent:FireServer("punch", "leftHand")
+		Services.Players.LocalPlayer.muscleEvent:FireServer("punch", "rightHand")
+	end)
+
+	if target and target.Character and char then
+		local targetRoot = target.Character:FindFirstChild("HumanoidRootPart")
+		local hand = char:FindFirstChild("LeftHand") or char:FindFirstChild("RightHand")
+		if targetRoot and hand and typeof(firetouchinterest) == "function" then
+			pcall(function()
+				firetouchinterest(targetRoot, hand, 0)
+				firetouchinterest(targetRoot, hand, 1)
+			end)
+		end
+	end
+end
+
+-- Kill Tab (i never know where it stars)
+
+local function checkCharacter()
+	if not Services.Players.LocalPlayer.Character then
+		repeat task.wait() until Services.Players.LocalPlayer.Character
+	end
+	return Services.Players.LocalPlayer.Character
+end
+
+local function gettool()
+	for _, v in pairs(Services.Players.LocalPlayer.Backpack:GetChildren()) do
+		if v.Name == "Punch" and Services.Players.LocalPlayer.Character:FindFirstChild("Humanoid") then
+			Services.Players.LocalPlayer.Character.Humanoid:EquipTool(v)
+		end
+	end
+	Services.Players.LocalPlayer.muscleEvent:FireServer("punch", "leftHand")
+	Services.Players.LocalPlayer.muscleEvent:FireServer("punch", "rightHand")
+end
+
+local function isPlayerAlive(targetPlayer)
+	return targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart") and 
+		targetPlayer.Character:FindFirstChild("Humanoid") and targetPlayer.Character.Humanoid.Health > 0
+end
+
+local function isSpawnProtected(targetPlayer)
+	if not targetPlayer or not targetPlayer.Character then return false end
+	if targetPlayer.Character:FindFirstChildOfClass("ForceField")
+		or targetPlayer.Character:FindFirstChild("spawnProtectionHighlight") then
+		return true
+	end
+	local protectedUntil = targetPlayer.Character:GetAttribute("SpawnProtectedUntil")
+	return typeof(protectedUntil) == "number" and Services.Workspace:GetServerTimeNow() < protectedUntil
+end
+
+local function getLocalCombatCharacter()
+	local character = Services.Players.LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
+	if not character or not humanoid or humanoid.Health <= 0 or not humanoidRootPart then return end
+	return character, humanoid, humanoidRootPart
+end
+
+local function positionNearTarget(target, heightOffset)
+	if not isPlayerAlive(target)
+		or isSpawnProtected(target)
+		or isSpawnProtected(Services.Players.LocalPlayer) then
+		return false
+	end
+	local _, _, localRoot = getLocalCombatCharacter()
+	local targetRoot = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+	if not localRoot or not targetRoot then return false end
+
+	localRoot.CFrame = targetRoot.CFrame * CFrame.new(0, heightOffset, 0)
+	localRoot.AssemblyLinearVelocity = Vector3.zero
+	localRoot.AssemblyAngularVelocity = Vector3.zero
+	return true
+end
+
+local function touchAndPunchTarget(target, heightOffset)
+	if not positionNearTarget(target, heightOffset) then return false, false end
+	Services.RunService.Heartbeat:Wait()
+	if not positionNearTarget(target, heightOffset) then return false, false end
+
+	local character = getLocalCombatCharacter()
+	local targetRoot = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+	local targetHumanoid = target.Character and target.Character:FindFirstChildOfClass("Humanoid")
+	if not character or not targetRoot or not targetHumanoid or isSpawnProtected(target) then return false, false end
+
+	local hand = character:FindFirstChild("LeftHand") or character:FindFirstChild("RightHand")
+	if not hand then return false, false end
+
+	local punchTool = character:FindFirstChild("Punch") or Services.Players.LocalPlayer.Backpack:GetChildren("Punch")
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if punchTool and punchTool.Parent ~= character and humanoid then
+		humanoid:EquipTool(punchTool)
+	end
+
+	local healthBefore = targetHumanoid.Health
+	local attempted = pcall(function()
+		firetouchinterest(targetRoot, hand, 0)
+		firetouchinterest(targetRoot, hand, 1)
+		Services.Players.LocalPlayer.muscleEvent:FireServer("punch", hand.Name == "LeftHand" and "leftHand" or "rightHand")
+	end)
+	if not attempted then return false, false end
+
+	for _ = 1, 4 do
+		Services.RunService.Heartbeat:Wait()
+		if not isPlayerAlive(target) or targetHumanoid.Health < healthBefore then
+			return true, true
+		end
+		if isSpawnProtected(target) then
+			return false, false
+		end
+	end
+
+	return false, true
+end
+
+local function attackPlayerWithLimit(target, hitLimit, shouldContinue, heightOffset)
+	local hits = 0
+	while hits < hitLimit and shouldContinue() and isPlayerAlive(target) and not isSpawnProtected(target) do
+		local hitRegistered, attempted = touchAndPunchTarget(target, heightOffset)
+		if not attempted then break end
+		if hitRegistered then
+			hits += 1
+		else
+			task.wait(0.05)
+		end
+	end
+	return hits
+end
+
+Tabs.Killing:AddLabel("Misc:")
+
+local function equipBestStatPets(priority)
+	for _, folder in pairs(Services.Players.LocalPlayer.petsFolder:GetChildren()) do
+		if folder:IsA("Folder") then
+			for _, pet in pairs(folder:GetChildren()) do
+				Services.ReplicatedStorage.rEvents.equipPetEvent:FireServer("unequipPet", pet)
+			end
+		end
+	end
+
+	task.wait(0.2)
+	local petsByName = {}
+	for _, petName in ipairs(priority) do petsByName[petName] = {} end
+
+	for _, pet in pairs(Services.Players.LocalPlayer.petsFolder.Unique:GetChildren()) do
+		if petsByName[pet.Name] then table.insert(petsByName[pet.Name], pet) end
+	end
+
+	local equippedCount = 0
+	for _, petName in ipairs(priority) do
+		for _, pet in ipairs(petsByName[petName]) do
+			if equippedCount >= 9 then return end
+			Services.ReplicatedStorage.rEvents.equipPetEvent:FireServer("equipPet", pet)
+			equippedCount += 1
+			task.wait(0.1)
+		end
+	end
+end
+
+Tabs.Killing:AddButton("Equip Best Damage", function()
+	equipBestStatPets({"Wild Wizard", "Chaos Sorcerer", "Mighty Monster", "Small Fry"})
+end)
+
+Tabs.Killing:AddButton("Equip Best Health", function()
+	equipBestStatPets({"Mighty Monster", "Small Fry", "Wild Wizard", "Chaos Sorcerer"})
+end)
+
+Tabs.Killing:AddSwitch("Remove Attack Animations", function(bool)
+	if bool then
+		local blockedAnimations = {
+			["3638729053"] = true,
+			["3638767427"] = true,
+			["507768375"] = true,
+			["522635514"] = true,
+			["522638767"] = true,
+			["182393478"] = true,
+			["129967390"] = true,
+			["129967478"] = true
+		}
+
+		local function shouldBlockAnimation(track)
+			if not track or not track.Animation then return false end
+			local animationId = tostring(track.Animation.AnimationId):match("%d+")
+			local animationName = string.lower((track.Name or "") .. " " .. (track.Animation.Name or ""))
+			return blockedAnimations[animationId] == true
+				or string.find(animationName, "punch", 1, true) ~= nil
+				or string.find(animationName, "attack", 1, true) ~= nil
+				or string.find(animationName, "right", 1, true) ~= nil
+				or string.find(animationName, "equip", 1, true) ~= nil
+				or string.find(animationName, "tool", 1, true) ~= nil
+				or string.find(animationName, "hold", 1, true) ~= nil
+		end
+
+		local function isAttackTool(tool)
+			if not tool or not tool:IsA("Tool") then return false end
+			local name = string.lower(tool.Name)
+			return string.find(name, "punch", 1, true) ~= nil
+				or string.find(name, "attack", 1, true) ~= nil
+				or string.find(name, "right", 1, true) ~= nil
+		end
+
+		local function hasAttackToolEquipped(character)
+			if not character then return false end
+			for _, child in ipairs(character:GetChildren()) do
+				if isAttackTool(child) then return true end
+			end
+			return false
+		end
+
+		local function isMovementAnimation(track, character)
+			local animation = track and track.Animation
+			local animate = character and character:FindFirstChild("Animate")
+			if not animation or not animate or not animation:IsDescendantOf(animate) then
+				return false
+			end
+
+			local path = ""
+			local current = animation
+			while current and current ~= animate.Parent do
+				path = path .. " " .. string.lower(current.Name)
+				if current == animate then break end
+				current = current.Parent
+			end
+
+			if string.find(path, "tool", 1, true)
+				or string.find(path, "punch", 1, true)
+				or string.find(path, "attack", 1, true)
+				or string.find(path, "equip", 1, true)
+				or string.find(path, "hold", 1, true) then
+				return false
+			end
+
+			for _, movementName in ipairs({"idle", "walk", "run", "jump", "fall", "climb", "swim", "sit"}) do
+				if string.find(path, movementName, 1, true) then return true end
+			end
+			return false
+		end
+
+		local function stopBlockedAnimations(character)
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if not humanoid then return end
+			for _, track in ipairs(humanoid:GetPlayingAnimationTracks()) do
+				if shouldBlockAnimation(track) then track:Stop(0) end
+			end
+		end
+
+		local function stopEquipAnimations(character)
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if not humanoid then return end
+			for _, track in ipairs(humanoid:GetPlayingAnimationTracks()) do
+				local priority = track.Priority
+				if shouldBlockAnimation(track)
+					or not isMovementAnimation(track, character)
+					or priority == Enum.AnimationPriority.Action
+					or priority == Enum.AnimationPriority.Action2
+					or priority == Enum.AnimationPriority.Action3
+					or priority == Enum.AnimationPriority.Action4 then
+					track:Stop(0)
+				end
+			end
+		end
+
+		local function setupAnimationBlocking()
+			local char = Services.Players.LocalPlayer.Character
+			local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+			if not humanoid then return end
+
+			stopBlockedAnimations(char)
+			if _G.AnimBlockConnection then _G.AnimBlockConnection:Disconnect() end
+			_G.AnimBlockConnection = humanoid.AnimationPlayed:Connect(function(track)
+				if shouldBlockAnimation(track)
+					or (hasAttackToolEquipped(char) and not isMovementAnimation(track, char)) then
+					track:Stop(0)
+				end
+			end)
+		end
+
+		local function processTool(tool)
+			if isAttackTool(tool) then
+				if not tool:GetAttribute("ActivatedOverride") then
+					tool:SetAttribute("ActivatedOverride", true)
+
+					_G.ToolConnections = _G.ToolConnections or {}
+					_G.ToolConnections[tool] = tool.Activated:Connect(function()
+						task.wait(0.05)
+						stopBlockedAnimations(Services.Players.LocalPlayer.Character)
+					end)
+
+					_G.ToolEquipConnections = _G.ToolEquipConnections or {}
+					_G.ToolEquipConnections[tool] = tool.Equipped:Connect(function()
+						for _, delayTime in ipairs({0, 0.03, 0.08, 0.15, 0.25}) do
+							task.delay(delayTime, function()
+								stopEquipAnimations(Services.Players.LocalPlayer.Character)
+							end)
+						end
+					end)
+				end
+
+				if tool.Parent == Services.Players.LocalPlayer.Character then
+					stopEquipAnimations(Services.Players.LocalPlayer.Character)
+				end
+			end
+		end
+
+		local function overrideToolActivation()
+			for _, tool in pairs(Services.Players.LocalPlayer.Backpack:GetChildren()) do
+				processTool(tool)
+			end
+
+			local char = Services.Players.LocalPlayer.Character
+			if char then
+				for _, tool in pairs(char:GetChildren()) do
+					if tool:IsA("Tool") then
+						processTool(tool)
+					end
+				end
+			end
+
+			_G.BackpackAddedConnection = Services.Players.LocalPlayer.Backpack.ChildAdded:Connect(function(child)
+				if child:IsA("Tool") then
+					task.wait(0.1)
+					processTool(child)
+				end
+			end)
+
+			if char then
+				_G.CharacterToolAddedConnection = char.ChildAdded:Connect(function(child)
+					if child:IsA("Tool") then
+						task.wait(0.1)
+						processTool(child)
+					end
+				end)
+			end
+		end
+
+		_G.AnimMonitorConnection = Services.RunService.RenderStepped:Connect(function()
+			local character = Services.Players.LocalPlayer.Character
+			if hasAttackToolEquipped(character) then
+				stopEquipAnimations(character)
+			else
+				stopBlockedAnimations(character)
+			end
+		end)
+
+		_G.CharacterAddedConnection = Services.Players.LocalPlayer.CharacterAdded:Connect(function(newChar)
+			task.wait(1)
+			setupAnimationBlocking()
+			overrideToolActivation()
+
+			if _G.CharacterToolAddedConnection then
+				_G.CharacterToolAddedConnection:Disconnect()
+			end
+
+			_G.CharacterToolAddedConnection = newChar.ChildAdded:Connect(function(child)
+				if child:IsA("Tool") then
+					task.wait(0.1)
+					processTool(child)
+				end
+			end)
+		end)
+
+		setupAnimationBlocking()
+		overrideToolActivation()
+	else
+		if _G.AnimBlockConnection then
+			_G.AnimBlockConnection:Disconnect()
+			_G.AnimBlockConnection = nil
+		end
+
+		if _G.AnimMonitorConnection then
+			_G.AnimMonitorConnection:Disconnect()
+			_G.AnimMonitorConnection = nil
+		end
+
+		if _G.CharacterAddedConnection then
+			_G.CharacterAddedConnection:Disconnect()
+			_G.CharacterAddedConnection = nil
+		end
+
+		if _G.BackpackAddedConnection then
+			_G.BackpackAddedConnection:Disconnect()
+			_G.BackpackAddedConnection = nil
+		end
+
+		if _G.CharacterToolAddedConnection then
+			_G.CharacterToolAddedConnection:Disconnect()
+			_G.CharacterToolAddedConnection = nil
+		end
+
+		if _G.ToolConnections then
+			for tool, connection in pairs(_G.ToolConnections) do
+				if connection then
+					connection:Disconnect()
+				end
+				if tool and tool:GetAttribute("ActivatedOverride") then
+					tool:SetAttribute("ActivatedOverride", nil)
+				end
+			end
+			_G.ToolConnections = nil
+		end
+
+		if _G.ToolEquipConnections then
+			for _, connection in pairs(_G.ToolEquipConnections) do
+				if connection then connection:Disconnect() end
+			end
+			_G.ToolEquipConnections = nil
+		end
+	end
+end)
+
+Tabs.Killing:AddLabel("Auto Kill:")
+
+_G.whitelistedPlayers = _G.whitelistedPlayers or {}
+_G.blacklistedPlayers = _G.blacklistedPlayers or {}
+
+for _, connectionName in ipairs({
+	"killAllConnection",
+	"farmBadKarmaConnection",
+	"farmGoodKarmaConnection",
+	"blacklistKillConnection",
+	"deathRingConnection"
+}) do
+	local connection = _G[connectionName]
+	if connection then
+		pcall(function() connection:Disconnect() end)
+		_G[connectionName] = nil
+	end
+end
+
+_G.killAll = false
+_G.killBlacklistedOnly = false
+_G.farmBadKarma = false
+_G.farmGoodKarma = false
+_G.deathRingEnabled = false
+_G.killAllGeneration = (_G.killAllGeneration or 0) + 1
+_G.killListGeneration = (_G.killListGeneration or 0) + 1
+
+local function isWhitelisted(targetPlayer)
+	for _, name in ipairs(_G.whitelistedPlayers) do
+		if name:lower() == targetPlayer.Name:lower() then return true end
+	end
+	return false
+end
+
+local function isBlacklisted(targetPlayer)
+	for _, name in ipairs(_G.blacklistedPlayers) do
+		if name:lower() == targetPlayer.Name:lower() then return true end
+	end
+	return false
+end
+
+local removeWhitelistDropdown
+local whitelistDropdown = makeSafeDropdown(Tabs.Killing, "Add to Whitelist", function(selectedText)
+	local playerName = selectedText:match("| (.+)$")
+	if playerName then
+		playerName = playerName:gsub("^%s*(.-)%s*$", "%1")
+		for _, name in ipairs(_G.whitelistedPlayers) do
+			if name:lower() == playerName:lower() then return end
+		end
+		table.insert(_G.whitelistedPlayers, playerName)
+		if removeWhitelistDropdown then removeWhitelistDropdown:Add(playerName) end
+	end
+end)
+
+Tabs.Killing:AddSwitch("Kill Everyone", function(bool)
+	_G.killAll = bool
+	_G.killAllGeneration = (_G.killAllGeneration or 0) + 1
+	local generation = _G.killAllGeneration
+	if not bool then return end
+
+	task.spawn(function()
+		while _G.killAll and _G.killAllGeneration == generation do
+			local foundTarget = false
+			for _, targetPlayer in ipairs(Services.Players:GetPlayers()) do
+				if not _G.killAll or _G.killAllGeneration ~= generation then break end
+				if targetPlayer ~= Services.Players.LocalPlayer
+					and not isWhitelisted(targetPlayer)
+					and isPlayerAlive(targetPlayer)
+					and not isSpawnProtected(targetPlayer) then
+					foundTarget = true
+					attackPlayerWithLimit(targetPlayer, 4, function()
+						return _G.killAll and _G.killAllGeneration == generation and not isWhitelisted(targetPlayer)
+					end, 3.5)
+				end
+			end
+			if foundTarget then
+				Services.RunService.Heartbeat:Wait()
+			else
+				task.wait(0.1)
+			end
+		end
+	end)
+end)
+
+Tabs.Killing:AddSwitch("Whitelist Friends", function(bool)
+	_G.whitelistFriends = bool
+	
+	if bool then
+		for _, targetPlayer in pairs(Services.Players:GetPlayers()) do
+			if targetPlayer ~= Services.Players.LocalPlayer and targetPlayer:IsFriendsWith(Services.Players.LocalPlayer.UserId) then
+				if not isWhitelisted(targetPlayer) then 
+					table.insert(_G.whitelistedPlayers, targetPlayer.Name) 
+				end
+			end
+		end
+		
+		_G.friendWhitelistConnection = Services.Players.PlayerAdded:Connect(function(targetPlayer)
+			if _G.whitelistFriends and targetPlayer:IsFriendsWith(Services.Players.LocalPlayer.UserId) then
+				if not isWhitelisted(targetPlayer) then
+					table.insert(_G.whitelistedPlayers, targetPlayer.Name)
+				end
+			end
+		end)
+		
+		_G.friendCheckLoop = task.spawn(function()
+			while _G.whitelistFriends do
+				task.wait(3)
+				for _, targetPlayer in pairs(Services.Players:GetPlayers()) do
+					if targetPlayer ~= Services.Players.LocalPlayer and targetPlayer:IsFriendsWith(Services.Players.LocalPlayer.UserId) then
+						if not isWhitelisted(targetPlayer) then
+							table.insert(_G.whitelistedPlayers, targetPlayer.Name)
+							print("Neuer Freund zur Whitelist hinzugefügt:", targetPlayer.Name)
+						end
+					end
+				end
+			end
+		end)
+	else
+		if _G.friendWhitelistConnection then
+			_G.friendWhitelistConnection:Disconnect()
+			_G.friendWhitelistConnection = nil
+		end
+		if _G.friendCheckLoop then
+			task.cancel(_G.friendCheckLoop)
+			_G.friendCheckLoop = nil
+		end
+	end
+end)
+
+Tabs.Killing:AddLabel("Karma Killing:")
+
+local KarmaKillData = {FarmEvil = false, FarmGood = false, Generation = 0}
+
+local function matchesKarmaMode(targetPlayer)
+	local goodKarma = targetPlayer:FindFirstChild("goodKarma")
+	local evilKarma = targetPlayer:FindFirstChild("evilKarma")
+	if not goodKarma or not evilKarma then return false end
+
+	local goodValue = goodKarma.Value or 0
+	local evilValue = evilKarma.Value or 0
+	if goodValue + evilValue < 5 then return false end
+	return (KarmaKillData.FarmEvil and goodValue > evilValue)
+		or (KarmaKillData.FarmGood and evilValue > goodValue)
+end
+
+local function restartKarmaWorker()
+	KarmaKillData.Generation += 1
+	local generation = KarmaKillData.Generation
+	if not KarmaKillData.FarmEvil and not KarmaKillData.FarmGood then return end
+
+	task.spawn(function()
+		while (KarmaKillData.FarmEvil or KarmaKillData.FarmGood) and KarmaKillData.Generation == generation do
+			local foundTarget = false
+			for _, targetPlayer in ipairs(Services.Players:GetPlayers()) do
+				if KarmaKillData.Generation ~= generation then break end
+				if targetPlayer ~= Services.Players.LocalPlayer
+					and not isWhitelisted(targetPlayer)
+					and isPlayerAlive(targetPlayer)
+					and not isSpawnProtected(targetPlayer)
+					and matchesKarmaMode(targetPlayer) then
+					foundTarget = true
+					attackPlayerWithLimit(targetPlayer, 4, function()
+						return KarmaKillData.Generation == generation
+							and not isWhitelisted(targetPlayer)
+							and matchesKarmaMode(targetPlayer)
+					end, 3.5)
+				end
+			end
+			if foundTarget then
+				Services.RunService.Heartbeat:Wait()
+			else
+				task.wait(0.1)
+			end
+		end
+	end)
+end
+
+Tabs.Killing:AddSwitch("Farm Evil Karma", function(state)
+	KarmaKillData.FarmEvil = state
+	restartKarmaWorker()
+end)
+
+Tabs.Killing:AddSwitch("Farm Good Karma", function(state)
+	KarmaKillData.FarmGood = state
+	restartKarmaWorker()
+end)
+
+Tabs.Killing:AddLabel("Target Killing:")
+
+local removeKilllistDropdown
+local blacklistDropdown = makeSafeDropdown(Tabs.Killing, "Add to Killlist", function(selectedText)
+	local playerName = selectedText:match("| (.+)$")
+	if playerName then
+		playerName = playerName:gsub("^%s*(.-)%s*$", "%1")
+		if not isBlacklisted({Name = playerName}) then
+			table.insert(_G.blacklistedPlayers, playerName)
+			if removeKilllistDropdown then removeKilllistDropdown:Add(playerName) end
+		end
+	end
+end)
+
+for _, targetPlayer in ipairs(Services.Players:GetPlayers()) do
+	if targetPlayer ~= Services.Players.LocalPlayer then
+		whitelistDropdown:Add(targetPlayer.DisplayName .. " | " .. targetPlayer.Name)
+		blacklistDropdown:Add(targetPlayer.DisplayName .. " | " .. targetPlayer.Name)
+	end
+end
+
+Services.Players.PlayerAdded:Connect(function(targetPlayer)
+	if targetPlayer ~= Services.Players.LocalPlayer then
+		whitelistDropdown:Add(targetPlayer.DisplayName .. " | " .. targetPlayer.Name)
+		blacklistDropdown:Add(targetPlayer.DisplayName .. " | " .. targetPlayer.Name)
+	end
+end)
+
+local targetKillAntiGravityName = "SilenceTargetKillAntiGravity"
+local targetKillHeightOffset = 200
+local targetKillGravityState = {
+	Active = false,
+	OriginalGravity = nil,
+	Connection = nil
+}
+
+local function setTargetKillAntiGravity(enabled)
+	local character = Services.Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if enabled then
+		if not targetKillGravityState.Active then
+			targetKillGravityState.Active = true
+			targetKillGravityState.OriginalGravity = Services.Workspace.Gravity
+			Services.Workspace.Gravity = 0
+
+			targetKillGravityState.Connection = Services.RunService.Heartbeat:Connect(function()
+				Services.Workspace.Gravity = 0
+				local currentCharacter = Services.Players.LocalPlayer.Character
+				local currentRoot = currentCharacter and currentCharacter:FindFirstChild("HumanoidRootPart")
+				if currentRoot then
+					local velocity = currentRoot.AssemblyLinearVelocity
+					currentRoot.AssemblyLinearVelocity = Vector3.new(velocity.X, 0, velocity.Z)
+				end
+			end)
+		end
+
+		if root then
+			local oldAntiGravity = root:FindFirstChild(targetKillAntiGravityName)
+			if oldAntiGravity then oldAntiGravity:Destroy() end
+			local velocity = root.AssemblyLinearVelocity
+			root.AssemblyLinearVelocity = Vector3.new(velocity.X, 0, velocity.Z)
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+	else
+		if targetKillGravityState.Connection then
+			targetKillGravityState.Connection:Disconnect()
+			targetKillGravityState.Connection = nil
+		end
+		if targetKillGravityState.Active then
+			Services.Workspace.Gravity = targetKillGravityState.OriginalGravity or 196.2
+		end
+		targetKillGravityState.Active = false
+		targetKillGravityState.OriginalGravity = nil
+	end
+end
+
+Tabs.Killing:AddSwitch("Kill List", function(bool)
+	_G.killBlacklistedOnly = bool
+	_G.killListGeneration = (_G.killListGeneration or 0) + 1
+	local generation = _G.killListGeneration
+	if not bool then
+		setTargetKillAntiGravity(false)
+		return
+	end
+
+	task.spawn(function()
+		local islandIndex = 1
+		local fullStepIndex = 1
+		setTargetKillAntiGravity(true)
+
+		while _G.killBlacklistedOnly and _G.killListGeneration == generation do
+			local target = nil
+			for _, targetPlayer in ipairs(Services.Players:GetPlayers()) do
+				if not _G.killBlacklistedOnly or _G.killListGeneration ~= generation then break end
+				if targetPlayer ~= Services.Players.LocalPlayer
+					and isBlacklisted(targetPlayer)
+					and isPlayerAlive(targetPlayer) then
+					target = targetPlayer
+					break
+				end
+			end
+
+			if target then
+				pcall(function()
+					while _G.killBlacklistedOnly
+						and _G.killListGeneration == generation
+						and target.Parent == Services.Players
+						and isBlacklisted(target)
+						and isPlayerAlive(target) do
+
+						if isSpawnProtected(target) then
+							-- Con escudo: rota solo entre las 3 islas cada 0.1s
+							teleportRootCFrame(killListIslands[islandIndex])
+							islandIndex = (islandIndex % #killListIslands) + 1
+							task.wait(0.1)
+						else
+							-- Sin escudo: rota entre las 3 islas + enemigo (+200 de altura) cada 0.1s con auto punch
+							if fullStepIndex <= #killListIslands then
+								teleportRootCFrame(killListIslands[fullStepIndex])
+							else
+								local targetRoot = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+								if targetRoot then
+									teleportRootCFrame(targetRoot.CFrame * CFrame.new(0, targetKillHeightOffset, 0))
+								end
+							end
+							doAutoPunch(target)
+							fullStepIndex = (fullStepIndex % (#killListIslands + 1)) + 1
+							task.wait(0.1)
+						end
+					end
+				end)
+			else
+				-- Sin objetivo vivo (muerto, respawneando o lista vacía): sigue rotando las 3 islas consecutivamente cada 0.1s
+				pcall(function()
+					teleportRootCFrame(killListIslands[islandIndex])
+					islandIndex = (islandIndex % #killListIslands) + 1
+				end)
+				task.wait(0.1)
+			end
+		end
+
+		setTargetKillAntiGravity(false)
+	end)
+end)
+
+local SpectateData = {
+	SelectedPlayer = nil,
+	SelectedPlayerUserId = nil,
+	Spectating = false,
+	CurrentTargetConnection = nil,
+	LocalPlayerRespawnConnection = nil,
+	CameraMonitorLoop = nil
+}
+
+getgenv().SpectateState = getgenv().SpectateState or {
+	SavedUserId = nil,
+	IsSpectating = false
+}
+
+local function stopSpectating()
+	if SpectateData.CurrentTargetConnection then
+		SpectateData.CurrentTargetConnection:Disconnect()
+		SpectateData.CurrentTargetConnection = nil
+	end
+	
+	if SpectateData.CameraMonitorLoop then
+		SpectateData.CameraMonitorLoop = false
+	end
+
+	local localPlayer = Services.Players.LocalPlayer
+	if localPlayer.Character then
+		local humanoid = localPlayer.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			PlayerData.Camera.CameraSubject = humanoid
+			PlayerData.Camera.CameraType = Enum.CameraType.Custom
+		end
+	end
+	
+	if PlayerData.Humanoid then
+		PlayerData.Camera.CameraSubject = PlayerData.Humanoid
+	end
+end
+
+local function startCameraMonitor()
+	if SpectateData.CameraMonitorLoop then
+		SpectateData.CameraMonitorLoop = false
+		task.wait(0.3)
+	end
+	
+	SpectateData.CameraMonitorLoop = true
+	
+	task.spawn(function()
+		while SpectateData.CameraMonitorLoop do
+			task.wait(0.2)
+			if SpectateData.Spectating and SpectateData.SelectedPlayer then
+				local targetChar = SpectateData.SelectedPlayer.Character
+				if targetChar then
+					local targetHumanoid = targetChar:FindFirstChildOfClass("Humanoid")
+					if targetHumanoid then
+						if PlayerData.Camera.CameraSubject ~= targetHumanoid then
+							PlayerData.Camera.CameraSubject = targetHumanoid
+						end
+					end
+				end
+			else
+				break
+			end
+		end
+	end)
+end
+
+local function updateSpectateTarget(targetPlayer)
+	if not targetPlayer then
+		if SpectateData.SelectedPlayerUserId then
+			for _, p in ipairs(Services.Players:GetPlayers()) do
+				if p.UserId == SpectateData.SelectedPlayerUserId then
+					targetPlayer = p
+					SpectateData.SelectedPlayer = targetPlayer
+					break
+				end
+			end
+		end
+		
+		if not targetPlayer and getgenv().SpectateState.SavedUserId then
+			for _, p in ipairs(Services.Players:GetPlayers()) do
+				if p.UserId == getgenv().SpectateState.SavedUserId then
+					targetPlayer = p
+					SpectateData.SelectedPlayer = targetPlayer
+					SpectateData.SelectedPlayerUserId = p.UserId
+					break
+				end
+			end
+		end
+		
+		if not targetPlayer then
+			stopSpectating()
+			return
+		end
+	end
+
+	SpectateData.SelectedPlayerUserId = targetPlayer.UserId
+	SpectateData.SelectedPlayer = targetPlayer
+
+	if SpectateData.CurrentTargetConnection then
+		SpectateData.CurrentTargetConnection:Disconnect()
+		SpectateData.CurrentTargetConnection = nil
+	end
+
+	local function setCamera(char)
+		if not SpectateData.Spectating or SpectateData.SelectedPlayerUserId ~= targetPlayer.UserId then
+			return
+		end
+		local humanoid = char:WaitForChild("Humanoid", 3)
+		if humanoid and SpectateData.Spectating and SpectateData.SelectedPlayerUserId == targetPlayer.UserId then
+			PlayerData.Camera.CameraSubject = humanoid
+		end
+	end
+	
+	if targetPlayer.Character then
+		setCamera(targetPlayer.Character)
+	end
+	
+	SpectateData.CurrentTargetConnection = targetPlayer.CharacterAdded:Connect(function(newChar)
+		if SpectateData.Spectating and SpectateData.SelectedPlayerUserId == targetPlayer.UserId then
+			setCamera(newChar)
+		end
+	end)
+end
+
+local function updatePlayerList()
+	return Services.Players:GetPlayers()
+end
+
+local specsdropdown = makeSafeDropdown(Tabs.Killing, "Choose Player", function(text)
+	for _, targetPlayer in ipairs(updatePlayerList()) do
+		local optionText = targetPlayer.DisplayName .. " | " .. targetPlayer.Name
+		if text == optionText then
+			SpectateData.SelectedPlayer = targetPlayer
+			SpectateData.SelectedPlayerUserId = targetPlayer.UserId
+			getgenv().SpectateState.SavedUserId = targetPlayer.UserId
+			if SpectateData.Spectating then
+				updateSpectateTarget(targetPlayer)
+			end
+			break
+		end
+	end
+end)
+
+Tabs.Killing:AddSwitch("Spectate", function(bool)
+	SpectateData.Spectating = bool
+	getgenv().SpectateState.IsSpectating = bool
+
+	if SpectateData.Spectating then
+		if SpectateData.SelectedPlayerUserId then
+			getgenv().SpectateState.SavedUserId = SpectateData.SelectedPlayerUserId
+		end
+		updateSpectateTarget()
+		startCameraMonitor()
+	else
+		stopSpectating()
+		task.wait(0.1)
+		local localPlayer = Services.Players.LocalPlayer
+		if localPlayer.Character then
+			local humanoid = localPlayer.Character:FindFirstChildOfClass("Humanoid")
+			if humanoid then
+				PlayerData.Camera.CameraSubject = humanoid
+			end
+		end
+		getgenv().SpectateState.IsSpectating = false
+	end
+end)
+
+for _, targetPlayer in ipairs(updatePlayerList()) do
+	specsdropdown:Add(targetPlayer.DisplayName .. " | " .. targetPlayer.Name)
+end
+
+Services.Players.PlayerAdded:Connect(function(targetPlayer)
+	specsdropdown:Add(targetPlayer.DisplayName .. " | " .. targetPlayer.Name)
+	if getgenv().SpectateState.IsSpectating and getgenv().SpectateState.SavedUserId == targetPlayer.UserId then
+		SpectateData.Spectating = true
+		SpectateData.SelectedPlayer = targetPlayer
+		SpectateData.SelectedPlayerUserId = targetPlayer.UserId
+		updateSpectateTarget(targetPlayer)
+	end
+end)
+
+Services.Players.PlayerRemoving:Connect(function(targetPlayer)
+	if targetPlayer.UserId == SpectateData.SelectedPlayerUserId then
+		if SpectateData.Spectating then
+			stopSpectating()
+
+			SpectateData.SelectedPlayer = nil
+			SpectateData.CurrentTargetConnection = nil
+			
+			local localPlayer = Services.Players.LocalPlayer
+			if localPlayer.Character and PlayerData.Humanoid then
+				PlayerData.Camera.CameraSubject = PlayerData.Humanoid
+			end
+		end
+	end
+end)
+
+if SpectateData.LocalPlayerRespawnConnection then
+	SpectateData.LocalPlayerRespawnConnection:Disconnect()
+end
+
+SpectateData.LocalPlayerRespawnConnection = Services.Players.LocalPlayer.CharacterAdded:Connect(function(char)
+	local humanoid = char:WaitForChild("Humanoid", 3)
+	if humanoid then
+		PlayerData.Humanoid = humanoid
+	end
+	
+	task.wait(0.5)
+	
+	if getgenv().SpectateState.IsSpectating then
+		SpectateData.Spectating = true
+		updateSpectateTarget()
+		startCameraMonitor()
+	else
+		if PlayerData.Humanoid then
+			PlayerData.Camera.CameraSubject = PlayerData.Humanoid
+		end
+	end
+end)
+
+Tabs.Killing:AddLabel("Kill Aura:")
+
+local KillAura = {
+	RingPart = nil,
+	RingColor = Color3.fromRGB(138, 0, 0),
+	RingTransparency = 0.6,
+	CenterCFrame = nil,
+	Frozen = false,
+	Generation = 0
+}
+_G.showDeathRing = false
+_G.deathRingRange = 20
+
+local staleKillAuraRing = Services.Workspace:FindFirstChild("SilenceKillAuraRing")
+if staleKillAuraRing then staleKillAuraRing:Destroy() end
+
+Tabs.Killing:AddTextBox("Range (1-140):", function(text)
+	if tonumber(text) then
+		_G.deathRingRange = math.clamp(tonumber(text), 1, 140)
+		if KillAura.RingPart then
+			KillAura.RingPart.Size = Vector3.new(0.2, _G.deathRingRange * 2, _G.deathRingRange * 2)
+		end
+	end
+end, {clear = false})
+
+local RingColors = {
+	{Name = "Silence", Color = Color3.fromRGB(138, 0, 0)},
+	{Name = "Red", Color = Color3.fromRGB(255, 0, 0)},
+	{Name = "Orange", Color = Color3.fromRGB(255, 128, 0)},
+	{Name = "Yellow", Color = Color3.fromRGB(255, 230, 0)},
+	{Name = "Lime", Color = Color3.fromRGB(128, 255, 0)},
+	{Name = "Green", Color = Color3.fromRGB(0, 200, 70)},
+	{Name = "Cyan", Color = Color3.fromRGB(0, 220, 255)},
+	{Name = "Blue", Color = Color3.fromRGB(0, 100, 255)},
+	{Name = "Purple", Color = Color3.fromRGB(145, 70, 255)},
+	{Name = "Pink", Color = Color3.fromRGB(255, 80, 180)},
+	{Name = "White", Color = Color3.fromRGB(255, 255, 255)},
+	{Name = "Black", Color = Color3.fromRGB(0, 0, 0)}
+}
+
+local ringColorDropdown = makeSafeDropdown(Tabs.Killing, "Ring Color", function(selection)
+	for _, colorData in ipairs(RingColors) do
+		if colorData.Name == selection then
+			KillAura.RingColor = colorData.Color
+			if KillAura.RingPart then KillAura.RingPart.Color = colorData.Color end
+			break
+		end
+	end
+end)
+for _, colorData in ipairs(RingColors) do
+	ringColorDropdown:Add(colorData.Name)
+end
+
+local function destroyKillAuraRing()
+	if KillAura.RingPart then
+		KillAura.RingPart:Destroy()
+		KillAura.RingPart = nil
+	end
+end
+
+local function createKillAuraRing()
+	destroyKillAuraRing()
+	local oldRing = Services.Workspace:FindFirstChild("SilenceKillAuraRing")
+	if oldRing then oldRing:Destroy() end
+
+	KillAura.RingPart = Instance.new("Part")
+	KillAura.RingPart.Name = "SilenceKillAuraRing"
+	KillAura.RingPart.Shape = Enum.PartType.Cylinder
+	KillAura.RingPart.Material = Enum.Material.Neon
+	KillAura.RingPart.Color = KillAura.RingColor
+	KillAura.RingPart.Transparency = KillAura.RingTransparency
+	KillAura.RingPart.Anchored = true
+	KillAura.RingPart.CanCollide = false
+	KillAura.RingPart.CanTouch = false
+	KillAura.RingPart.CanQuery = false
+	KillAura.RingPart.CastShadow = false
+	KillAura.RingPart.Size = Vector3.new(0.2, _G.deathRingRange * 2, _G.deathRingRange * 2)
+	if KillAura.CenterCFrame then
+		KillAura.RingPart.CFrame = KillAura.CenterCFrame * CFrame.Angles(0, 0, math.rad(90))
+	end
+	KillAura.RingPart.Parent = Services.Workspace
+end
+
+local showRingSwitch
+showRingSwitch = Tabs.Killing:AddSwitch("Show Ring", function(bool)
+	if bool and not _G.deathRingEnabled then
+		_G.showDeathRing = false
+		showRingSwitch:Set(false)
+		return
+	end
+
+	_G.showDeathRing = bool
+	if bool then
+		createKillAuraRing()
+	else
+		destroyKillAuraRing()
+	end
+end)
+
+if _G.deathRingConnection then
+	_G.deathRingConnection:Disconnect()
+	_G.deathRingConnection = nil
+end
+
+local function updateKillAuraRing()
+	if KillAura.RingPart and KillAura.CenterCFrame then
+		KillAura.RingPart.CFrame = KillAura.CenterCFrame * CFrame.Angles(0, 0, math.rad(90))
+	end
+end
+
+Tabs.Killing:AddSwitch("Toggle Ring", function(bool)
+	_G.deathRingEnabled = bool
+	KillAura.Generation += 1
+	local generation = KillAura.Generation
+	if not bool then
+		if showRingSwitch and _G.showDeathRing then showRingSwitch:Set(false) end
+		return
+	end
+
+	local _, _, initialRoot = getLocalCombatCharacter()
+	if initialRoot then KillAura.CenterCFrame = initialRoot.CFrame end
+
+	task.spawn(function()
+		while _G.deathRingEnabled and KillAura.Generation == generation do
+			local _, _, localRoot = getLocalCombatCharacter()
+			if localRoot and not KillAura.Frozen then
+				KillAura.CenterCFrame = localRoot.CFrame
+			end
+			updateKillAuraRing()
+			Services.RunService.RenderStepped:Wait()
+		end
+	end)
+
+	task.spawn(function()
+		while _G.deathRingEnabled and KillAura.Generation == generation do
+			if KillAura.Frozen or not KillAura.CenterCFrame then
+				task.wait(0.05)
+				continue
+			end
+
+			local centerCFrame = KillAura.CenterCFrame
+			local attackedPlayer = false
+			for _, targetPlayer in ipairs(Services.Players:GetPlayers()) do
+				if not _G.deathRingEnabled or KillAura.Generation ~= generation then break end
+				local targetRoot = targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+				if targetPlayer ~= Services.Players.LocalPlayer
+					and not isWhitelisted(targetPlayer)
+					and isPlayerAlive(targetPlayer)
+					and not isSpawnProtected(targetPlayer)
+					and targetRoot
+					and (centerCFrame.Position - targetRoot.Position).Magnitude <= _G.deathRingRange then
+					attackedPlayer = true
+					KillAura.Frozen = true
+					KillAura.CenterCFrame = centerCFrame
+					updateKillAuraRing()
+
+					attackPlayerWithLimit(targetPlayer, 4, function()
+						local currentTargetRoot = targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+						return _G.deathRingEnabled
+							and KillAura.Generation == generation
+							and not isWhitelisted(targetPlayer)
+							and currentTargetRoot
+							and (centerCFrame.Position - currentTargetRoot.Position).Magnitude <= _G.deathRingRange
+					end, 3.5)
+
+					for _ = 1, 4 do
+						local _, _, currentLocalRoot = getLocalCombatCharacter()
+						if currentLocalRoot then
+							currentLocalRoot.CFrame = centerCFrame
+							currentLocalRoot.AssemblyLinearVelocity = Vector3.zero
+							currentLocalRoot.AssemblyAngularVelocity = Vector3.zero
+						end
+						KillAura.CenterCFrame = centerCFrame
+						updateKillAuraRing()
+						Services.RunService.Heartbeat:Wait()
+					end
+					KillAura.Frozen = false
+				end
+			end
+
+			if not attackedPlayer then task.wait(0.05) end
+		end
+		KillAura.Frozen = false
+	end)
+end)
+
+local whitelistLabel = Tabs.Killing:AddLabel("Whitelist: None")
+removeWhitelistDropdown = makeSafeDropdown(Tabs.Killing, "Remove from Whitelist", function(selectedName)
+	for index = #_G.whitelistedPlayers, 1, -1 do
+		if _G.whitelistedPlayers[index]:lower() == selectedName:lower() then
+			table.remove(_G.whitelistedPlayers, index)
+		end
+	end
+	removeWhitelistDropdown:Remove(selectedName)
+end)
+
+for _, playerName in ipairs(_G.whitelistedPlayers) do
+	removeWhitelistDropdown:Add(playerName)
+end
+
+Tabs.Killing:AddButton("Clear Whitelist", function()
+	_G.whitelistedPlayers = {}
+	removeWhitelistDropdown:Clear()
+end)
+
+local blacklistLabel = Tabs.Killing:AddLabel("Killlist: None")
+removeKilllistDropdown = makeSafeDropdown(Tabs.Killing, "Remove from Killlist", function(selectedName)
+	for index = #_G.blacklistedPlayers, 1, -1 do
+		if _G.blacklistedPlayers[index]:lower() == selectedName:lower() then
+			table.remove(_G.blacklistedPlayers, index)
+		end
+	end
+	removeKilllistDropdown:Remove(selectedName)
+end)
+
+for _, playerName in ipairs(_G.blacklistedPlayers) do
+	removeKilllistDropdown:Add(playerName)
+end
+
+Tabs.Killing:AddButton("Clear Killlist", function()
+	_G.blacklistedPlayers = {}
+	removeKilllistDropdown:Clear()
+end)
+
+task.spawn(function()
+	while true do
+		whitelistLabel.Text = #_G.whitelistedPlayers == 0 and "Whitelist: None" or "Whitelist: " .. table.concat(_G.whitelistedPlayers, ", ")
+		blacklistLabel.Text = #_G.blacklistedPlayers == 0 and "Killlist: None" or "Killlist: " .. table.concat(_G.blacklistedPlayers, ", ")
+		task.wait(0.01)
+	end
+end)
+
+-- ==========================================
+-- PESTAÑA: STATS
+-- ==========================================
+local estadisticas = window:AddTab("Stats")
+
+local SelectPlayerName = ""
+local previousValues = {}
+
+local PlayerDrop = makeSafeDropdown(estadisticas, "Select Player", function(Value)
+	SelectPlayerName = Value:match("| (.+)") or Value
+	previousValues = {}
+end)
+
+local Playerslist = {}
+for _, Plr in pairs(Players:GetPlayers()) do
+	local plrDisplayName = Plr.DisplayName .. " | " .. Plr.Name
+	table.insert(Playerslist, plrDisplayName)
+end
+for _, AddPlr in ipairs(Playerslist) do
+	PlayerDrop:Add(AddPlr)
+end
+
+Players.PlayerAdded:Connect(function(Plr)
+	PlayerDrop:Add(Plr.DisplayName .. " | " .. Plr.Name)
+end)
+
+local function FormatNumberWithCommas(number)
+	local formatted = tostring(number):reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	return formatted:gsub("^,", "")
+end
+
+local function FormatAbbreviated(number)
+	local abbreviations = {"", "K", "M", "B", "T", "Qa", "Qi"}
+	local abbreviationIndex = 1
+	while number >= 1000 do
+		number = number / 1000
+		abbreviationIndex = abbreviationIndex + 1
+	end
+	return string.format("%.2f", number) .. abbreviations[abbreviationIndex]
+end
+
+local function FormatDisplay(value)
+	local normal = FormatNumberWithCommas(value)
+	local abbreviated = FormatAbbreviated(value)
+	return "[ " .. normal .. " | " .. abbreviated .. " ]"
+end
+
+local Update = estadisticas:AddLabel("")
+local Update1 = estadisticas:AddLabel("")
+local Update2 = estadisticas:AddLabel("")
+local Update3 = estadisticas:AddLabel("")
+local Update4 = estadisticas:AddLabel("")
+local Update5 = estadisticas:AddLabel("")
+local Update6 = estadisticas:AddLabel("")
+local Update9 = estadisticas:AddLabel("")
+local Update10 = estadisticas:AddLabel("")
+local Update11 = estadisticas:AddLabel("")
+local Update12 = estadisticas:AddLabel("")
+local Update13 = estadisticas:AddLabel("")
+
+task.spawn(function()
+	while task.wait(0) do
+		if SelectPlayerName ~= "" then
+			local targetPlayer = Players:FindFirstChild(SelectPlayerName)
+			if targetPlayer then
+				if targetPlayer:FindFirstChild("Gems") then
+					Update1.Text = "Gems: " .. FormatDisplay(targetPlayer.Gems.Value)
+				end
+				if targetPlayer:FindFirstChild("Agility") then
+					Update3.Text = "Agility: " .. FormatDisplay(targetPlayer.Agility.Value)
+				end
+				if targetPlayer:FindFirstChild("Durability") then
+					Update4.Text = "Durability: " .. FormatDisplay(targetPlayer.Durability.Value)
+				end
+				if targetPlayer:FindFirstChild("muscleKingTime") then
+					Update6.Text = "Muscle King Time: " .. FormatDisplay(targetPlayer.muscleKingTime.Value)
+				end
+				if targetPlayer:FindFirstChild("customSize") then
+					Update10.Text = "Custom Size: " .. FormatDisplay(targetPlayer.customSize.Value)
+				end
+				if targetPlayer:FindFirstChild("customSpeed") then
+					Update11.Text = "Custom Speed: " .. FormatDisplay(targetPlayer.customSpeed.Value)
+				end
+				if targetPlayer:FindFirstChild("evilKarma") then
+					Update12.Text = "Evil Karma: " .. FormatDisplay(targetPlayer.evilKarma.Value)
+				end
+				if targetPlayer:FindFirstChild("goodKarma") then
+					Update13.Text = "Good Karma: " .. FormatDisplay(targetPlayer.goodKarma.Value)
+				end
+
+				local plrLeaderstats = targetPlayer:FindFirstChild("leaderstats")
+				if plrLeaderstats then
+					if plrLeaderstats:FindFirstChild("Strength") then
+						Update.Text = "Strength: " .. FormatDisplay(plrLeaderstats.Strength.Value)
+					end
+					if plrLeaderstats:FindFirstChild("Rebirths") then
+						Update2.Text = "Rebirth: " .. FormatDisplay(plrLeaderstats.Rebirths.Value)
+					end
+					if plrLeaderstats:FindFirstChild("Kills") then
+						Update5.Text = "Kills: " .. FormatDisplay(plrLeaderstats.Kills.Value)
+					end
+				end
+
+				if targetPlayer:FindFirstChild("currentMap") then
+					Update9.Text = "Current Map: " .. tostring(targetPlayer.currentMap.Value)
+				else
+					Update9.Text = "Current Map: Sin datos"
+				end
+			end
+		end
+	end
+end)
+
+-- Advanced Stats dentro de "estadisticas"
+estadisticas:AddLabel("————————————————————————————")
+local advTitle = estadisticas:AddLabel("stats advanced:")
+pcall(function() advTitle.TextSize = 24 end)
+
+local enemyHealthLabel = estadisticas:AddLabel("Enemy Health: N/A")
+pcall(function()
+	enemyHealthLabel.TextSize = 20
+	enemyHealthLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+end)
+
+local playerDamageLabel = estadisticas:AddLabel("Your Damage: N/A")
+pcall(function()
+	playerDamageLabel.TextSize = 20
+	playerDamageLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+end)
+
+local hitsToKillLabel = estadisticas:AddLabel("Hits to Kill: N/A")
+pcall(function()
+	hitsToKillLabel.TextSize = 20
+	hitsToKillLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+end)
+
+local function calculateEnemyHealth(targetPlayer)
+	if not targetPlayer then
+		return 0
+	end
+	local baseDura = 0
+	local durabilityStat =
+		targetPlayer:FindFirstChild("Durability") or
+		(targetPlayer:FindFirstChild("leaderstats") and targetPlayer.leaderstats:FindFirstChild("Durability"))
+	if durabilityStat then
+		baseDura = durabilityStat.Value
+	end
+	local totalMultiplier = 1
+	local ultFolder = targetPlayer:FindFirstChild("ultimatesFolder")
+	if ultFolder then
+		local infernalHealth = ultFolder:FindFirstChild("Infernal Health")
+		if infernalHealth then
+			local upgrades = infernalHealth.Value or 0
+			totalMultiplier = totalMultiplier + 0.15 * upgrades
+		end
+	end
+	local backpack = targetPlayer:FindFirstChild("Backpack")
+	if backpack then
+		local equippedPets = backpack:FindFirstChild("EquippedPets") or backpack:FindFirstChild("equippedPets")
+		if equippedPets then
+			for _, pet in ipairs(equippedPets:GetChildren()) do
+				if string.lower(tostring(pet)):match("mighty") and string.lower(tostring(pet)):match("monster") then
+					totalMultiplier = totalMultiplier + 0.5
+					break
+				end
+			end
+		end
+	end
+	local totalHealth = baseDura * totalMultiplier
+	return totalHealth
+end
+
+local function calculateLocalPlayerDamage()
+	local strengthStat = nil
+	local plrLeaderstats = player:FindFirstChild("leaderstats")
+	if plrLeaderstats then
+		strengthStat = plrLeaderstats:FindFirstChild("Strength")
+	end
+	if not strengthStat then
+		return 0
+	end
+	local baseDamage = strengthStat.Value * 0.0667
+	local totalMultiplier = 1
+	local ultFolder = player:FindFirstChild("ultimatesFolder")
+	if ultFolder then
+		local demonDamage = ultFolder:FindFirstChild("Demon Damage")
+		if demonDamage then
+			local upgrades = demonDamage.Value or 0
+			totalMultiplier = totalMultiplier + math.min(0.1 * upgrades, 0.5)
+		end
+	end
+	local backpack = player:FindFirstChild("Backpack")
+	if backpack then
+		local equippedPets = backpack:FindFirstChild("EquippedPets") or backpack:FindFirstChild("equippedPets")
+		if equippedPets then
+			for _, pet in ipairs(equippedPets:GetChildren()) do
+				if string.lower(tostring(pet)):match("wild") and string.lower(tostring(pet)):match("wizard") then
+					totalMultiplier = totalMultiplier + 0.5
+					break
+				end
+			end
+		end
+	end
+	baseDamage = baseDamage * totalMultiplier
+	return baseDamage
+end
+
+local function calculateHitsToKill(health, damage)
+	if damage <= 0 then
+		return "∞"
+	end
+	local hits = math.ceil(health / damage)
+	if hits > 50 then
+		return "∞"
+	elseif hits < 1 then
+		return 1
+	else
+		return hits
+	end
+end
+
+local function updateAdvancedStats(targetPlayer)
+	if not targetPlayer then
+		enemyHealthLabel.Text = "vida del enemigo: N/A"
+		playerDamageLabel.Text = "Tu daño: N/A"
+		hitsToKillLabel.Text = "Hits to Kill: N/A"
+		return
+	end
+	local enemyHealth = calculateEnemyHealth(targetPlayer)
+	local playerDamage = calculateLocalPlayerDamage()
+	local hitsToKill = calculateHitsToKill(enemyHealth, playerDamage)
+	enemyHealthLabel.Text = "life of the enemy: " .. FormatDisplay(enemyHealth)
+	playerDamageLabel.Text = "You damage: " .. FormatDisplay(playerDamage)
+	hitsToKillLabel.Text = "Golpes para matarlo: " .. tostring(hitsToKill)
+end
+
+task.spawn(function()
+	while true do
+		local selectedPlayer = Players:FindFirstChild(SelectPlayerName)
+		if selectedPlayer then
+			updateAdvancedStats(selectedPlayer)
+		else
+			updateAdvancedStats(nil)
+		end
+		task.wait(0.2)
+	end
+end)
+
+-- ==========================================
+-- PESTAÑA: CRÉDITOS
+-- ==========================================
+local creditosTab = window:AddTab("Créditos")
+tabs.credits = creditosTab
+
+creditosTab:AddLabel("Creador Principal: Parka")
+creditosTab:AddLabel("Creador2: ByIsaac")
